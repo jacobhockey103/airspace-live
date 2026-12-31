@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Airspace Live | Orillia</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#08111d;--panel:#101d2b;--line:#24364a;--muted:#91a5ba;--accent:#58c5ff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:#edf5fc}
+header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid var(--line);background:#0b1725}
+.brand{display:flex;gap:11px;align-items:center;font-weight:750;letter-spacing:.2px}.logo{width:34px;height:34px;border-radius:10px;background:#123b58;display:grid;place-items:center;color:var(--accent)}
+.sub{font-size:12px;color:var(--muted);font-weight:500}.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;background:#e5a83e}.dot.ok{background:#43d49a}
+main{height:calc(100% - 64px);display:grid;grid-template-columns:minmax(0,1fr) 330px}#map{height:100%;width:100%;background:#0b1725}
+aside{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.panelhead{padding:18px;border-bottom:1px solid var(--line)}h1{font-size:17px;margin:0 0 5px}.muted{color:var(--muted);font-size:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}.stat{padding:11px;background:#0b1725;border:1px solid var(--line);border-radius:10px}.stat b{display:block;font-size:22px}.stat span{font-size:11px;color:var(--muted)}
+.section{padding:13px 16px 8px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}.list{overflow:auto;padding:0 10px 12px}.aircraft{width:100%;text-align:left;background:#122235;color:#edf5fc;border:1px solid #233a50;border-radius:10px;padding:11px;margin:4px 0;cursor:pointer}.aircraft:hover,.aircraft.active{border-color:var(--accent);background:#17314a}.flight{display:flex;justify-content:space-between;font-weight:700;font-size:13px}.meta{font-size:11px;color:var(--muted);margin-top:5px}.empty{padding:20px 10px;color:var(--muted);font-size:13px;line-height:1.5}
+.leaflet-container{background:#0b1725}.plane-icon{background:#102a40;border:1px solid #5bcaff;border-radius:7px;color:#e8f7ff;font-size:11px;font-weight:750;padding:4px 6px;white-space:nowrap;box-shadow:0 2px 10px #0008}.plane-icon.selected{background:#0c5d83;border-color:white}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#102033;color:#edf5fc}.leaflet-popup-content{margin:12px;font-size:12px}.popup-title{font-weight:750;font-size:14px;margin-bottom:5px}
+footer{border-top:1px solid var(--line);padding:12px 16px;font-size:11px;color:var(--muted);line-height:1.45}
+@media(max-width:760px){header{height:58px;padding:0 12px}.sub{display:none}main{height:calc(100% - 58px);grid-template-columns:1fr;grid-template-rows:minmax(48%,1fr) minmax(220px,42%)}aside{border-left:0;border-top:1px solid var(--line)}.panelhead{padding:11px 14px}.stats{margin-top:9px;gap:7px}.stat{padding:7px 9px}.stat b{font-size:18px}.section{padding:8px 14px 3px}.list{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:0 9px 8px}.aircraft{margin:0;padding:8px}footer{display:none}}
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="logo">✈</div><div>Airspace Live<div class="sub">LIVE AIRCRAFT • ORILLIA / LAKE SIMCOE</div></div></div><div class="status"><span id="dot" class="dot"></span><span id="status">Connecting to aircraft feed…</span></div></header>
+<main><div id="map" aria-label="Live aircraft map"></div><aside><div class="panelhead"><h1>Aircraft in the area</h1><div class="muted">Live ADS-B traffic near Orillia, Ontario</div><div class="stats"><div class="stat"><b id="count">—</b><span>AIRCRAFT TRACKED</span></div><div class="stat"><b id="updated">—</b><span>LAST UPDATE</span></div></div></div><div class="section"><span>Traffic</span><span id="range">100 km radius</span></div><div id="aircraftList" class="list"><div class="empty">Waiting for aircraft data…</div></div><footer>Aircraft positions are supplied by community ADS-B receivers and may be incomplete or delayed. Not intended for navigation or operational use. Map © OpenStreetMap contributors.</footer></aside></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const CENTER=[44.83,-79.16], map=L.map('map',{zoomControl:true}).setView(CENTER,9);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+const markers=new Map();let selected=null;let lastCount=0;
+const el=id=>document.getElementById(id);
+function esc(v){return String(v??'Unknown').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function num(v,unit=''){return Number.isFinite(Number(v))?Math.round(Number(v)).toLocaleString()+unit:'—';}
+function label(a){return (a.flight||a.r||a.hex||'Aircraft').trim();}
+function details(a){return '<div class="popup-title">'+esc(label(a))+'</div><div>'+esc(a.t||'Type unknown')+' · Alt '+esc(num(a.alt_baro,' ft'))+'</div><div>Speed '+esc(num(a.gs,' kt'))+' · Heading '+esc(num(a.track,'°'))+'</div><div>Reg '+esc(a.r||'—')+' · Squawk '+esc(a.squawk||'—')+'</div>';}
+function select(hex){selected=hex;renderList(window.latest||[]);markers.forEach((m,k)=>{const node=m.getElement()?.querySelector('.plane-icon');if(node)node.classList.toggle('selected',k===hex)});const a=(window.latest||[]).find(x=>x.hex===hex);if(a&&markers.has(hex))markers.get(hex).openPopup();}
+function renderList(aircraft){const list=el('aircraftList');if(!aircraft.length){list.innerHTML='<div class="empty">No aircraft currently reporting within range. The feed will refresh automatically.</div>';return;}list.innerHTML=aircraft.slice().sort((a,b)=>(Number(a.alt_baro)||0)-(Number(b.alt_baro)||0)).map(a=>'<button class="aircraft '+(selected===a.hex?'active':'')+'" data-hex="'+esc(a.hex)+'"><div class="flight"><span>'+esc(label(a))+'</span><span>'+esc(num(a.alt_baro,' ft'))+'</span></div><div class="meta">'+esc(a.t||'Unknown type')+' · '+esc(num(a.gs,' kt'))+' · '+esc(a.r||a.hex)+'</div></button>').join('');list.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>select(b.dataset.hex)));}
+function render(data){const aircraft=(data.ac||[]).filter(a=>Number.isFinite(Number(a.lat))&&Number.isFinite(Number(a.lon)));window.latest=aircraft;const seen=new Set();aircraft.forEach(a=>{seen.add(a.hex);const text=label(a);let m=markers.get(a.hex);const icon=L.divIcon({className:'',html:'<div class="plane-icon '+(selected===a.hex?'selected':'')+'">✈ '+esc(text)+'</div>',iconSize:null,iconAnchor:[28,13]});if(!m){m=L.marker([a.lat,a.lon],{icon}).addTo(map);m.on('click',()=>select(a.hex));m.bindPopup(details(a));markers.set(a.hex,m);}else{m.setLatLng([a.lat,a.lon]);m.setIcon(icon);m.setPopupContent(details(a));}});for(const [hex,m] of markers){if(!seen.has(hex)){map.removeLayer(m);markers.delete(hex);}}el('count').textContent=aircraft.length;el('updated').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});el('status').textContent='Live feed connected';el('dot').classList.add('ok');renderList(aircraft);}
+async function refresh(){try{const r=await fetch('/api/aircraft',{cache:'no-store'});if(!r.ok)throw new Error('Feed returned '+r.status);const data=await r.json();if(!Array.isArray(data.ac))throw new Error(data.error||'Unexpected feed response');render(data);}catch(e){el('status').textContent='Feed unavailable — retrying';el('dot').classList.remove('ok');if(!lastCount)el('aircraftList').innerHTML='<div class="empty">The aircraft feed is temporarily unavailable. It will retry automatically. '+esc(e.message)+'</div>';}}
+refresh();setInterval(refresh,15000);
+</script></body></html>
